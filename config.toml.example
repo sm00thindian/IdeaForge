@@ -47,6 +47,8 @@ archive = "~/IdeaForge"
 # Optional: map volume labels to device profiles (0.8.0+).
 # When set, archive paths become ~/IdeaForge/{name}/YYYY-MM-DD/
 # and the daemon can process multiple configured devices at once.
+# Exact labels also match macOS duplicates ("NO NAME 1"). Use "*" if you
+# have one recorder and the volume name resets (often back to "NO NAME").
 # [[devices]]
 # name = "office-z28"
 # mount_glob = "NO NAME"

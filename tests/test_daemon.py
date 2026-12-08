@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from ideaforge.config import IdeaForgeConfig
+from ideaforge.config import DeviceBinding, IdeaForgeConfig
 from ideaforge.daemon import DeviceSnapshot, RecorderWatcher, snapshot_device
 from ideaforge.notify import ProcessResult
 from ideaforge.device import RecorderDevice
@@ -194,6 +194,43 @@ def test_tick_unmounts_empty_remount_after_process(tmp_path: Path, monkeypatch, 
     unmount.assert_called_once_with(device.mount_path)
     assert "Unmounted" in capsys.readouterr().out
     assert str(device.mount_path) not in watcher._last_snapshot
+
+
+def test_tick_warns_unrecognized_volume_once(tmp_path: Path, monkeypatch, capsys):
+    leftover = tmp_path / "NO NAME"
+    leftover.mkdir()
+    watcher = _watcher()
+    monkeypatch.setattr(
+        "ideaforge.daemon.find_recorder_mounts",
+        lambda *args, **kwargs: [],
+    )
+    monkeypatch.setattr(
+        "ideaforge.daemon.list_unrecognized_recorder_volumes",
+        lambda *args, **kwargs: [leftover],
+    )
+    assert watcher.tick() is None
+    assert watcher.tick() is None
+    out = capsys.readouterr().out
+    assert out.count("not bound") == 1
+    assert "NO NAME" in out
+
+
+def test_tick_logs_glob_fallback(tmp_path: Path, monkeypatch, capsys):
+    device = _device(tmp_path)
+    device.device_name = "z28"
+    watcher = _watcher(
+        cfg=IdeaForgeConfig(
+            devices=[DeviceBinding(name="z28", mount_glob="IDEAFORGE", profile="z28")],
+        )
+    )
+    monkeypatch.setattr(
+        "ideaforge.daemon.find_recorder_mounts",
+        lambda *args, **kwargs: [device],
+    )
+    watcher.tick()
+    out = capsys.readouterr().out
+    assert "does not match mount_glob 'IDEAFORGE'" in out
+    assert "using device 'z28'" in out
 
 
 def test_tick_skips_multiple_devices(tmp_path: Path, monkeypatch):

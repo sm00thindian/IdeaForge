@@ -4,6 +4,13 @@ All notable changes to IdeaForge are documented here. Format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- **Recorder mount matching** — Exact `[[devices]] mount_glob` now also matches macOS DiskArbitration duplicates (`IDEAFORGE 1` when `/Volumes/IDEAFORGE` was left behind). If a volume still misses the glob but looks like the sole unused device profile (Z28 `RECORD/` / `recset.txt`), bind it instead of ignoring the recorder (common when the label resets to `NO NAME`).
+- **Eject after ingest** — `unmount_after_ingest` now prefers `diskutil eject` (then `unmountDisk`, then `unmount force`) so the recorder can leave USB disk mode. Plain `unmount` left the disk attached but not mounted — Finder showed nothing, and the next plug-in became `LABEL 1`.
+- **Leftover `/Volumes` dirs** — Daemon startup and post-eject prune empty non-mount leftover directories so the next plug-in reuses the original label.
+- **Diagnostics** — Daemon logs unmatched recorder-looking volumes once; `--detect` lists mounted volumes and `mount_glob`; `--doctor` reports the bound recorder (or a glob mismatch).
+
 ## [1.4.0] - 2026-07-31
 
 ### Fixed

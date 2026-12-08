@@ -15,10 +15,16 @@ from ideaforge.device import (
     RecorderDevice,
     device_from_mount,
     find_recorder_mounts,
+    prune_stale_volume_dirs,
     sync_device_clock,
     unmount_volume,
 )
-from ideaforge.device_registry import allows_multiple_mounts, archive_device_root
+from ideaforge.device_profiles import mount_matches_glob
+from ideaforge.device_registry import (
+    allows_multiple_mounts,
+    archive_device_root,
+    list_unrecognized_recorder_volumes,
+)
 from ideaforge.ingest import (
     IngestResult,
     get_audio_files,
@@ -223,6 +229,7 @@ class RecorderWatcher:
         self._settled: Set[str] = set()
         self._last_snapshot: Dict[str, DeviceSnapshot] = {}
         self._idle_announced: Set[str] = set()
+        self._warned_unmatched: Set[str] = set()
         self._last_log_rotate_date: Optional[date] = load_last_rotated_date()
         self._now_fn = now_fn
         self._running = True
@@ -242,6 +249,42 @@ class RecorderWatcher:
             return
         print(f"   No new recordings on {label} — watching")
         self._idle_announced.add(mount_key)
+
+    def _warn_glob_fallback(self, device: RecorderDevice) -> None:
+        """Log when a recorder bound despite a volume-label / mount_glob mismatch."""
+        if not device.device_name:
+            return
+        for binding in self.cfg.devices:
+            if binding.name != device.device_name:
+                continue
+            if mount_matches_glob(device.mount_path.name, binding.mount_glob):
+                return
+            print(
+                f"   ⚠️  Volume label {device.mount_path.name!r} does not match "
+                f"mount_glob {binding.mount_glob!r}; using device "
+                f"{device.device_name!r}"
+            )
+            return
+
+    def _warn_unrecognized_volumes(self) -> None:
+        """Log recorder-looking volumes that no [[devices]] binding claimed."""
+        unmatched = list_unrecognized_recorder_volumes(cfg=self.cfg)
+        current_keys = {str(path) for path in unmatched}
+        self._warned_unmatched &= current_keys
+        if not unmatched:
+            return
+        globs = ", ".join(
+            f"{binding.name}={binding.mount_glob!r}" for binding in self.cfg.devices
+        ) or "legacy z28"
+        for path in unmatched:
+            key = str(path)
+            if key in self._warned_unmatched:
+                continue
+            print(
+                f"⚠️  Recorder-looking volume {path.name!r} is not bound "
+                f"({globs})"
+            )
+            self._warned_unmatched.add(key)
 
     def _maybe_rotate_logs(self) -> None:
         """Rotate logs and prune old merged WAVs once per day after scheduled time."""
@@ -291,6 +334,8 @@ class RecorderWatcher:
             self._forget_mount(mount)
         self._connected = current_mounts
 
+        self._warn_unrecognized_volumes()
+
         if not current:
             self._status.set_watching()
             return None
@@ -321,6 +366,7 @@ class RecorderWatcher:
                 f"📼 Recorder connected: {device.label} "
                 f"({device.recording_count} recording(s))"
             )
+            self._warn_glob_fallback(device)
             self._status.set_settling(
                 device=device.label,
                 recording_count=device.recording_count,
@@ -454,7 +500,12 @@ class RecorderWatcher:
                 "   ⚠️  XAI_API_KEY not found — export it and run "
                 "./scripts/install-daemon.sh, or add to .env"
             )
-        print("   Press Ctrl+C to stop\n")
+        print("   Press Ctrl+C to stop")
+        pruned = prune_stale_volume_dirs()
+        if pruned:
+            names = ", ".join(path.name for path in pruned)
+            print(f"   🧹 Removed leftover mountpoint(s): {names}")
+        print()
         self._status.set_watching()
 
         while self._running:

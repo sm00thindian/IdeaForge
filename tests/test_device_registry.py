@@ -49,3 +49,45 @@ def test_find_recorder_mounts_matches_configured_binding(tmp_path: Path):
     devices = find_recorder_mounts(tmp_path / "Volumes", cfg)
     assert len(devices) == 1
     assert devices[0].device_name == "office-z28"
+
+
+def test_find_recorder_mounts_matches_macos_duplicate_label(tmp_path: Path):
+    _z28_mount(tmp_path, label="IDEAFORGE 1")
+    cfg = IdeaForgeConfig(
+        devices=[DeviceBinding(name="z28", mount_glob="IDEAFORGE", profile="z28")],
+    )
+    devices = find_recorder_mounts(tmp_path / "Volumes", cfg)
+    assert len(devices) == 1
+    assert devices[0].device_name == "z28"
+    assert devices[0].mount_path.name == "IDEAFORGE 1"
+
+
+def test_find_recorder_mounts_falls_back_when_label_resets(tmp_path: Path):
+    """Sole [[devices]] binding still wins if the volume remounts as NO NAME."""
+    from ideaforge.device_registry import list_unrecognized_recorder_volumes
+
+    _z28_mount(tmp_path, label="NO NAME")
+    cfg = IdeaForgeConfig(
+        devices=[DeviceBinding(name="z28", mount_glob="IDEAFORGE", profile="z28")],
+    )
+    devices = find_recorder_mounts(tmp_path / "Volumes", cfg)
+    assert len(devices) == 1
+    assert devices[0].device_name == "z28"
+    assert devices[0].mount_path.name == "NO NAME"
+    assert list_unrecognized_recorder_volumes(tmp_path / "Volumes", cfg) == []
+
+
+def test_find_recorder_mounts_does_not_guess_when_two_bindings_miss(tmp_path: Path):
+    from ideaforge.device_registry import list_unrecognized_recorder_volumes
+
+    _z28_mount(tmp_path, label="USB DISK")
+    cfg = IdeaForgeConfig(
+        devices=[
+            DeviceBinding(name="office", mount_glob="IDEAFORGE", profile="z28"),
+            DeviceBinding(name="field", mount_glob="RECORDER", profile="z28"),
+        ],
+    )
+    devices = find_recorder_mounts(tmp_path / "Volumes", cfg)
+    assert devices == []
+    unmatched = list_unrecognized_recorder_volumes(tmp_path / "Volumes", cfg)
+    assert [path.name for path in unmatched] == ["USB DISK"]

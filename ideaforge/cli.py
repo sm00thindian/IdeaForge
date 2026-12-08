@@ -613,16 +613,40 @@ def main(argv: Optional[list] = None) -> int:
         )
 
     if args.detect:
+        from ideaforge.device_registry import list_unrecognized_recorder_volumes
+
         devices = find_recorder_mounts(cfg=cfg)
-        if not devices:
+        unmatched = list_unrecognized_recorder_volumes(cfg=cfg)
+        if devices:
+            print(f"Found {len(devices)} recorder(s):\n")
+            for i, dev in enumerate(devices, 1):
+                print(f"[{i}] {dev.label}")
+                print(describe_device(dev))
+                print()
+        else:
             print("No USB recorders detected under /Volumes")
-            return 1
-        print(f"Found {len(devices)} recorder(s):\n")
-        for i, dev in enumerate(devices, 1):
-            print(f"[{i}] {dev.label}")
-            print(describe_device(dev))
-            print()
-        return 0
+            volumes_root = Path("/Volumes")
+            try:
+                names = [
+                    path.name
+                    for path in sorted(volumes_root.iterdir())
+                    if not path.name.startswith(".") and not path.is_symlink()
+                ] if volumes_root.is_dir() else []
+            except OSError:
+                names = []
+            if names:
+                print(f"Mounted volumes: {', '.join(names)}")
+            if cfg.devices:
+                globs = ", ".join(
+                    f"{binding.name}={binding.mount_glob!r}" for binding in cfg.devices
+                )
+                print(f"Configured mount_glob(s): {globs}")
+        if unmatched:
+            print("Unrecognized recorder-looking volume(s):")
+            for path in unmatched:
+                print(f"  {path}")
+            print("Update [[devices]] mount_glob or unplug extras.")
+        return 0 if devices else 1
 
     if args.watch and not (args.status or args.status_json):
         parser.error("--watch requires --status or --status-json")

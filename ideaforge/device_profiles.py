@@ -216,5 +216,19 @@ def get_profile(name: str) -> DeviceProfile:
 
 
 def mount_matches_glob(volume_label: str, mount_glob: str) -> bool:
-    """Match volume label to glob (case-insensitive — macOS labels vary in casing)."""
-    return fnmatch.fnmatch(volume_label.casefold(), mount_glob.casefold())
+    """Match volume label to glob (case-insensitive — macOS labels vary in casing).
+
+    Also treats DiskArbitration duplicates as a match: when ``/Volumes/LABEL``
+    is a leftover empty directory, the next plug-in mounts as ``LABEL 1``.
+    Exact globs (no ``*?[]``) therefore match ``LABEL 1``, ``LABEL 2``, …
+    """
+    label = volume_label.casefold()
+    glob = mount_glob.casefold()
+    if fnmatch.fnmatch(label, glob):
+        return True
+    if any(ch in mount_glob for ch in "*?[]"):
+        return False
+    prefix, sep, suffix = volume_label.rpartition(" ")
+    if sep and suffix.isdigit() and fnmatch.fnmatch(prefix.casefold(), glob):
+        return True
+    return False

@@ -425,7 +425,8 @@ profile = "generic_wav"
 
 - **Without `[[devices]]`** — legacy behavior: auto-detect Z28/Z29 volumes; single recorder at a time.
 - **With `[[devices]]`** — each named device archives under `~/IdeaForge/{name}/YYYY-MM-DD/`; daemon can process multiple configured mounts (one per poll cycle).
-- **`ideaforge --detect`** — shows profile and config name for each matched volume.
+- **`mount_glob`** — case-insensitive glob on the volume label. Exact labels also match macOS duplicates (`NO NAME 1`). A Z28 that remounts as `NO NAME` still binds when it is the only unused `[[devices]]` profile. Use `"*"` if you have a single recorder and the label keeps changing.
+- **`ideaforge --detect`** — shows profile and config name for each matched volume; prints unmatched recorder-looking volumes and current `/Volumes` labels when nothing binds.
 
 ### Upgrading from flat archive to `[[devices]]`
 
@@ -569,6 +570,8 @@ Point Obsidian export or your own tools at `*_summary.md` / `*_summary.json` und
 | Two menu bar icons | Multiple menubar instances | `./scripts/stop-menubar.sh` then `./scripts/install-menubar.sh`. |
 | Diarize very slow | pyannote on CPU for long audio | Expected for 60+ min sessions; watch menubar progress. See [ROADMAP.md](ROADMAP.md) for ETA improvements. |
 | API key not picked up by daemon | LaunchAgent env | Re-run `./scripts/install-daemon.sh` from a shell where keys are exported or in `.env`. |
+| Device plugged in but Finder/daemon show nothing | Ingest used `diskutil unmount` (disk still in USB mode) or leftover `/Volumes/LABEL` remounted as `LABEL 1` / `NO NAME` missed `mount_glob` | Unplug and replug. `ideaforge --detect` shows labels vs `mount_glob`. Restart the daemon after updating IdeaForge — ingest now **ejects**, prunes leftover mount dirs, and binds a unique profile miss. |
+| `--detect` says no recorder, volume is `NO NAME` | `[[devices]] mount_glob` set to a renamed label like `IDEAFORGE` | Broaden `mount_glob` (e.g. `"*"` for a single recorder) or rename the volume; unique Z28 fallback should still bind. |
 
 ### Recorder clock
 

@@ -107,20 +107,78 @@ def is_path_on_recorder(file_path: Path, volumes_root: Path = Path("/Volumes")) 
     return is_recorder_volume(volume)
 
 
+def prune_stale_mountpoint(mount_path: Path) -> bool:
+    """Remove an empty leftover /Volumes dir so the next plug-in reuses the label.
+
+    After ``diskutil unmount`` (and sometimes eject), macOS can leave
+    ``/Volumes/LABEL`` behind. The next mount then becomes ``LABEL 1``,
+    which misses an exact ``mount_glob``.
+    """
+    try:
+        if (
+            not mount_path.exists()
+            or mount_path.is_symlink()
+            or not mount_path.is_dir()
+            or mount_path.is_mount()
+        ):
+            return False
+        if any(mount_path.iterdir()):
+            return False
+        mount_path.rmdir()
+        return True
+    except OSError:
+        return False
+
+
+def prune_stale_volume_dirs(volumes_root: Path = Path("/Volumes")) -> List[Path]:
+    """Remove empty leftover mount dirs under ``volumes_root`` (not live mounts)."""
+    pruned: List[Path] = []
+    try:
+        if not volumes_root.is_dir():
+            return pruned
+        entries = list(volumes_root.iterdir())
+    except OSError:
+        return pruned
+    for volume in entries:
+        if prune_stale_mountpoint(volume):
+            pruned.append(volume)
+    return pruned
+
+
 def unmount_volume(mount_path: Path) -> bool:
-    """Unmount a recorder volume after ingest (macOS diskutil)."""
+    """Eject a recorder volume after ingest (macOS diskutil).
+
+    Prefer ``eject`` so the USB mass-storage session ends and the recorder
+    can leave disk mode. ``unmount`` alone leaves the disk attached but not
+    mounted — Finder shows nothing, and the next plug-in may appear as
+    ``LABEL 1``.
+    """
+    if not mount_path.exists():
+        return True
     if not mount_path.is_dir():
         return False
-    try:
-        completed = subprocess.run(
-            ["diskutil", "unmount", str(mount_path)],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, FileNotFoundError):
-        return False
-    return completed.returncode == 0
+
+    target = str(mount_path)
+    commands = (
+        ["diskutil", "eject", target],
+        ["diskutil", "unmountDisk", target],
+        ["diskutil", "unmount", "force", target],
+    )
+    for args in commands:
+        try:
+            completed = subprocess.run(
+                args,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, FileNotFoundError):
+            return False
+        if completed.returncode == 0 or not mount_path.exists():
+            prune_stale_mountpoint(mount_path)
+            return True
+    prune_stale_mountpoint(mount_path)
+    return not mount_path.exists()
 
 
 @dataclass(frozen=True)

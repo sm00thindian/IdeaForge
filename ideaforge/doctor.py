@@ -23,7 +23,11 @@ from ideaforge.config_validate import (
     validate_config,
     validate_config_file,
 )
-from ideaforge.device_registry import list_device_archive_roots
+from ideaforge.device_registry import (
+    list_device_archive_roots,
+    list_unrecognized_recorder_volumes,
+    find_recorder_mounts,
+)
 from ideaforge.health import (
     DAEMON_LOG_PATH,
     check_daemon_health,
@@ -249,6 +253,35 @@ def run_doctor(cfg: IdeaForgeConfig, *, config_path: Optional[Path] = None) -> D
                 f"{len(roots)} archive roots: " + ", ".join(n for n, _ in roots),
             )
         )
+    elif cfg.devices:
+        names = ", ".join(
+            f"{binding.name} ({binding.mount_glob})" for binding in cfg.devices
+        )
+        checks.append(DoctorCheck("devices", "info", names))
+
+    mounted = find_recorder_mounts(cfg=cfg)
+    unmatched = list_unrecognized_recorder_volumes(cfg=cfg)
+    if mounted:
+        checks.append(
+            DoctorCheck(
+                "recorder",
+                "ok",
+                ", ".join(device.label for device in mounted),
+            )
+        )
+    elif unmatched:
+        labels = ", ".join(path.name for path in unmatched)
+        globs = ", ".join(binding.mount_glob for binding in cfg.devices) or "z28"
+        checks.append(
+            DoctorCheck(
+                "recorder",
+                "warn",
+                f"{labels} looks like a recorder but mount_glob is {globs}",
+            )
+        )
+        warnings.append(f"Unmatched recorder volume(s): {labels}")
+    else:
+        checks.append(DoctorCheck("recorder", "info", "none mounted under /Volumes"))
 
     ok = not errors
     return DoctorReport(

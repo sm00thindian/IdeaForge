@@ -26,6 +26,11 @@ def test_mount_matches_glob():
     assert not mount_matches_glob("Other", "NO NAME")
     assert mount_matches_glob("IDEAFORGE", "IdeaForge")
     assert mount_matches_glob("ideaforge", "IDEA*")
+    # DiskArbitration leftover mountpoint → next plug-in is "LABEL 1"
+    assert mount_matches_glob("IDEAFORGE 1", "IDEAFORGE")
+    assert mount_matches_glob("NO NAME 2", "NO NAME")
+    assert not mount_matches_glob("IDEAFORGE 1", "RECORDER")
+    assert mount_matches_glob("IDEAFORGE 1", "IDEA*")
 
 
 def test_z28_profile_discovers_record_folder_files(tmp_path: Path):
